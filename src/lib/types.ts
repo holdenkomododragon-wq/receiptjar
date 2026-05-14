@@ -9,6 +9,7 @@ export interface Receipt {
   category: string
   description: string
   vendor: string | null
+  tags: string[]
   created_at: string
   updated_at: string
 }

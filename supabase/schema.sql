@@ -16,6 +16,7 @@ create table if not exists public.receipts (
   category text not null default 'other',
   description text default '',
   vendor text,
+  tags text[] default '{}',
   created_at timestamptz default now() not null,
   updated_at timestamptz default now() not null
 );
@@ -40,13 +41,13 @@ create policy "Users can delete own receipts"
   on public.receipts for delete
   using (auth.uid() = user_id);
 
--- Create index for faster queries
+-- Create indexes for faster queries
 create index if not exists idx_receipts_user_id on public.receipts(user_id);
 create index if not exists idx_receipts_date on public.receipts(date);
 create index if not exists idx_receipts_category on public.receipts(category);
+create index if not exists idx_receipts_tags on public.receipts using gin(tags);
 
 -- Storage bucket for receipt files
--- Run these in the Supabase dashboard or SQL editor:
 insert into storage.buckets (id, name, public)
 values ('receipts', 'receipts', true)
 on conflict (id) do nothing;

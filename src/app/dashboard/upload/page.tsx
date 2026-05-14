@@ -1,16 +1,19 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { DEFAULT_CATEGORIES } from '@/lib/types'
-import { Upload, FileText, X, Loader2 } from 'lucide-react'
+import { suggestCategory } from '@/lib/categorize'
+import { useToast } from '@/components/Toast'
+import { Upload, FileText, X, Loader2, Sparkles, Image as ImageIcon, Tag } from 'lucide-react'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'application/pdf']
-const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10MB
+const MAX_FILE_SIZE = 10 * 1024 * 1024
 
 export default function UploadPage() {
   const router = useRouter()
+  const { toast } = useToast()
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
@@ -18,9 +21,13 @@ export default function UploadPage() {
   const [category, setCategory] = useState('other')
   const [description, setDescription] = useState('')
   const [vendor, setVendor] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [tagInput, setTagInput] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState(0)
   const [dragActive, setDragActive] = useState(false)
+  const [categorySuggested, setCategorySuggested] = useState(false)
 
   const handleFile = (f: File) => {
     if (!ALLOWED_TYPES.includes(f.type)) {
@@ -49,6 +56,36 @@ export default function UploadPage() {
     if (droppedFile) handleFile(droppedFile)
   }
 
+  const handleVendorBlur = useCallback(() => {
+    if (!categorySuggested && (vendor || description)) {
+      const suggested = suggestCategory(vendor, description)
+      if (suggested !== 'other') {
+        setCategory(suggested)
+        setCategorySuggested(true)
+        toast('info', `Auto-categorized as "${DEFAULT_CATEGORIES.find(c => c.id === suggested)?.name}"`)
+      }
+    }
+  }, [vendor, description, categorySuggested, toast])
+
+  const handleAddTag = () => {
+    const tag = tagInput.trim().toLowerCase()
+    if (tag && !tags.includes(tag)) {
+      setTags([...tags, tag])
+    }
+    setTagInput('')
+  }
+
+  const handleTagKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      handleAddTag()
+    }
+  }
+
+  const removeTag = (tag: string) => {
+    setTags(tags.filter((t) => t !== tag))
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!amount || !date || !category) {
@@ -57,6 +94,7 @@ export default function UploadPage() {
     }
     setError(null)
     setLoading(true)
+    setUploadProgress(10)
 
     const supabase = createClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -66,11 +104,14 @@ export default function UploadPage() {
       return
     }
 
+    setUploadProgress(20)
+
     let fileUrl: string | null = null
     let fileName: string | null = null
     let fileType: string | null = null
 
     if (file) {
+      setUploadProgress(30)
       const ext = file.name.split('.').pop()
       const path = `${user.id}/${Date.now()}.${ext}`
       const { error: uploadError } = await supabase.storage
@@ -80,9 +121,11 @@ export default function UploadPage() {
       if (uploadError) {
         setError(`Upload failed: ${uploadError.message}`)
         setLoading(false)
+        setUploadProgress(0)
         return
       }
 
+      setUploadProgress(70)
       const { data: urlData } = supabase.storage
         .from('receipts')
         .getPublicUrl(path)
@@ -90,6 +133,8 @@ export default function UploadPage() {
       fileName = file.name
       fileType = file.type
     }
+
+    setUploadProgress(80)
 
     const { error: insertError } = await supabase.from('receipts').insert({
       user_id: user.id,
@@ -101,25 +146,29 @@ export default function UploadPage() {
       category,
       description,
       vendor: vendor || null,
+      tags,
     })
 
     if (insertError) {
       setError(`Save failed: ${insertError.message}`)
       setLoading(false)
+      setUploadProgress(0)
       return
     }
 
+    setUploadProgress(100)
+    toast('success', 'Receipt saved successfully!')
     router.push('/dashboard')
   }
 
   return (
-    <div className="max-w-2xl mx-auto">
-      <h1 className="text-2xl font-bold mb-1">Add Receipt</h1>
+    <div className="max-w-2xl mx-auto animate-fade-in">
+      <h1 className="text-2xl font-bold tracking-tight mb-1">Add Receipt</h1>
       <p className="text-sm text-muted-foreground mb-8">Upload a receipt or enter expense details manually</p>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="p-3 text-sm text-red-500 bg-red-500/10 rounded-lg border border-red-500/20">
+          <div className="p-3 text-sm text-red-500 bg-red-500/10 rounded-xl border border-red-500/20 animate-scale-in">
             {error}
           </div>
         )}
@@ -128,35 +177,47 @@ export default function UploadPage() {
           onDragOver={(e) => { e.preventDefault(); setDragActive(true) }}
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
-          className={`relative border-2 border-dashed rounded-xl p-8 text-center transition-colors ${
-            dragActive ? 'border-primary bg-primary/5' : 'border-border'
+          className={`relative border-2 border-dashed rounded-xl transition-all ${
+            dragActive ? 'border-primary bg-primary/5 scale-[1.01]' : file ? 'border-primary/30 bg-primary/5' : 'border-border hover:border-muted-foreground/50'
           }`}
         >
           {file ? (
-            <div className="flex items-center justify-center gap-3">
-              {preview ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={preview} alt="Preview" className="w-16 h-16 object-cover rounded-lg" />
-              ) : (
-                <FileText className="w-10 h-10 text-muted-foreground" />
-              )}
-              <div className="text-left">
-                <p className="text-sm font-medium">{file.name}</p>
-                <p className="text-xs text-muted-foreground">{(file.size / 1024).toFixed(1)} KB</p>
+            <div className="p-6">
+              <div className="flex items-center gap-4">
+                {preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={preview} alt="Preview" className="w-20 h-20 object-cover rounded-xl border border-border" />
+                ) : (
+                  <div className="w-20 h-20 bg-muted rounded-xl flex items-center justify-center">
+                    <FileText className="w-8 h-8 text-muted-foreground" />
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium truncate">{file.name}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{(file.size / 1024).toFixed(1)} KB</p>
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    {file.type.startsWith('image/') ? (
+                      <ImageIcon className="w-3.5 h-3.5 text-muted-foreground" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-muted-foreground" />
+                    )}
+                    <span className="text-xs text-muted-foreground">{file.type.split('/')[1].toUpperCase()}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setFile(null); setPreview(null) }}
+                  className="p-1.5 rounded-lg hover:bg-muted transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => { setFile(null); setPreview(null) }}
-                className="ml-2 p-1 rounded-full hover:bg-muted"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
           ) : (
-            <div>
-              <Upload className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground mb-2">
-                Drag & drop a receipt here, or click to browse
+            <div className="p-10 text-center">
+              <Upload className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
+              <p className="text-sm font-medium mb-1">
+                Drag & drop a receipt here
               </p>
               <p className="text-xs text-muted-foreground">JPG, PNG, or PDF up to 10MB</p>
               <input
@@ -168,6 +229,21 @@ export default function UploadPage() {
             </div>
           )}
         </div>
+
+        {loading && uploadProgress > 0 && (
+          <div className="space-y-1.5 animate-fade-in">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Uploading...</span>
+              <span>{uploadProgress}%</span>
+            </div>
+            <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full bg-primary rounded-full transition-all duration-300"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -184,7 +260,7 @@ export default function UploadPage() {
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 required
-                className="w-full pl-7 pr-3 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                className="w-full pl-7 pr-3 py-2.5 bg-card border border-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-shadow"
                 placeholder="0.00"
               />
             </div>
@@ -199,9 +275,27 @@ export default function UploadPage() {
               value={date}
               onChange={(e) => setDate(e.target.value)}
               required
-              className="w-full px-3 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className="w-full px-3 py-2.5 bg-card border border-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-shadow"
             />
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="vendor" className="block text-sm font-medium mb-1.5">
+            Vendor
+            <span className="text-xs text-muted-foreground ml-1.5 font-normal inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> auto-categorizes
+            </span>
+          </label>
+          <input
+            id="vendor"
+            type="text"
+            value={vendor}
+            onChange={(e) => { setVendor(e.target.value); setCategorySuggested(false) }}
+            onBlur={handleVendorBlur}
+            className="w-full px-3 py-2.5 bg-card border border-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-shadow"
+            placeholder="e.g. Starbucks, Uber, Amazon"
+          />
         </div>
 
         <div>
@@ -213,7 +307,7 @@ export default function UploadPage() {
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             required
-            className="w-full px-3 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+            className="w-full px-3 py-2.5 bg-card border border-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-shadow"
           >
             {DEFAULT_CATEGORIES.map((c) => (
               <option key={c.id} value={c.id}>
@@ -224,20 +318,6 @@ export default function UploadPage() {
         </div>
 
         <div>
-          <label htmlFor="vendor" className="block text-sm font-medium mb-1.5">
-            Vendor
-          </label>
-          <input
-            id="vendor"
-            type="text"
-            value={vendor}
-            onChange={(e) => setVendor(e.target.value)}
-            className="w-full px-3 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-            placeholder="Store or vendor name"
-          />
-        </div>
-
-        <div>
           <label htmlFor="description" className="block text-sm font-medium mb-1.5">
             Description
           </label>
@@ -245,17 +325,55 @@ export default function UploadPage() {
             id="description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            onBlur={handleVendorBlur}
             rows={3}
-            className="w-full px-3 py-2.5 bg-card border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
+            className="w-full px-3 py-2.5 bg-card border border-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none transition-shadow"
             placeholder="What was this expense for?"
           />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-1.5">
+            <Tag className="w-3.5 h-3.5 inline mr-1" />
+            Tags
+          </label>
+          <div className="flex flex-wrap gap-2 mb-2">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/10 text-primary rounded-lg text-xs font-medium animate-scale-in"
+              >
+                {tag}
+                <button type="button" onClick={() => removeTag(tag)} className="hover:text-destructive">
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              onKeyDown={handleTagKeyDown}
+              className="flex-1 px-3 py-2 bg-card border border-input rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 transition-shadow"
+              placeholder="Type a tag and press Enter"
+            />
+            <button
+              type="button"
+              onClick={handleAddTag}
+              className="px-3 py-2 bg-muted text-foreground rounded-xl text-sm font-medium hover:opacity-90 transition-opacity"
+            >
+              Add
+            </button>
+          </div>
         </div>
 
         <div className="flex gap-3 pt-2">
           <button
             type="submit"
             disabled={loading}
-            className="flex-1 py-2.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2"
+            className="flex-1 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-medium hover:opacity-90 transition-all active:scale-[0.99] disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             Save Receipt
@@ -263,7 +381,7 @@ export default function UploadPage() {
           <button
             type="button"
             onClick={() => router.back()}
-            className="px-6 py-2.5 bg-muted text-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
+            className="px-6 py-2.5 bg-muted text-foreground rounded-xl text-sm font-medium hover:opacity-90 transition-opacity"
           >
             Cancel
           </button>

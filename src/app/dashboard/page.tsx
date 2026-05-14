@@ -5,16 +5,16 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency, formatDate, getCategoryInfo } from '@/lib/utils'
 import { MonthlyChart, CategoryChart } from '@/components/SpendingChart'
-import { DollarSign, TrendingUp, FileText, Plus, Loader2 } from 'lucide-react'
-import type { Receipt, MonthlyTotal, CategoryTotal } from '@/lib/types'
+import { CardSkeleton, ChartSkeleton, ReceiptListSkeleton } from '@/components/Skeleton'
+import { EmptyState } from '@/components/EmptyState'
+import { DollarSign, TrendingUp, FileText, Plus, ArrowRight, Receipt } from 'lucide-react'
+import type { Receipt as ReceiptType, MonthlyTotal, CategoryTotal } from '@/lib/types'
 
 export default function DashboardPage() {
-  const [receipts, setReceipts] = useState<Receipt[]>([])
+  const [receipts, setReceipts] = useState<ReceiptType[]>([])
   const [loading, setLoading] = useState(true)
   const [monthlyData, setMonthlyData] = useState<MonthlyTotal[]>([])
   const [categoryData, setCategoryData] = useState<CategoryTotal[]>([])
-  const [filterCategory, setFilterCategory] = useState('')
-  const [filterMonth, setFilterMonth] = useState('')
   const mountedRef = useRef(false)
 
   useEffect(() => {
@@ -66,6 +66,7 @@ export default function DashboardPage() {
         .from('receipts')
         .select('*')
         .order('date', { ascending: false })
+        .limit(10)
       setReceipts(data ?? [])
       setLoading(false)
     }
@@ -74,17 +75,8 @@ export default function DashboardPage() {
     loadChartData()
   }, [])
 
-  const filteredReceipts = receipts.filter((r) => {
-    if (filterCategory && r.category !== filterCategory) return false
-    if (filterMonth) {
-      const receiptMonth = r.date.substring(0, 7)
-      if (receiptMonth !== filterMonth) return false
-    }
-    return true
-  })
-
-  const totalSpent = filteredReceipts.reduce((s, r) => s + Number(r.amount), 0)
-  const thisMonth = filteredReceipts.filter((r) => {
+  const totalSpent = receipts.reduce((s, r) => s + Number(r.amount), 0)
+  const thisMonth = receipts.filter((r) => {
     const now = new Date()
     const d = new Date(r.date)
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()
@@ -92,147 +84,141 @@ export default function DashboardPage() {
   const monthlySpent = thisMonth.reduce((s, r) => s + Number(r.amount), 0)
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8">
+    <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Dashboard</h1>
-          <p className="text-sm text-muted-foreground mt-1">Overview of your expenses</p>
+          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">Overview of your expenses</p>
         </div>
         <Link
           href="/dashboard/upload"
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:opacity-90 transition-opacity"
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98]"
         >
           <Plus className="w-4 h-4" />
           Add Receipt
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-5 bg-card border border-border rounded-xl">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center">
-              <DollarSign className="w-5 h-5 text-primary" />
-            </div>
-            <span className="text-sm text-muted-foreground">Total Spent</span>
+      {loading ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <CardSkeleton />
+            <CardSkeleton />
+            <CardSkeleton />
           </div>
-          <p className="text-2xl font-bold">{formatCurrency(totalSpent)}</p>
-        </div>
-        <div className="p-5 bg-card border border-border rounded-xl">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-9 h-9 bg-green-500/10 rounded-lg flex items-center justify-center">
-              <TrendingUp className="w-5 h-5 text-green-500" />
-            </div>
-            <span className="text-sm text-muted-foreground">This Month</span>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <ChartSkeleton />
+            <ChartSkeleton />
           </div>
-          <p className="text-2xl font-bold">{formatCurrency(monthlySpent)}</p>
-        </div>
-        <div className="p-5 bg-card border border-border rounded-xl">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-9 h-9 bg-blue-500/10 rounded-lg flex items-center justify-center">
-              <FileText className="w-5 h-5 text-blue-500" />
+          <ReceiptListSkeleton count={5} />
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-5 bg-card border border-border rounded-xl animate-slide-up">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-9 h-9 bg-primary/10 rounded-xl flex items-center justify-center">
+                  <DollarSign className="w-5 h-5 text-primary" />
+                </div>
+                <span className="text-sm text-muted-foreground">Total Spent</span>
+              </div>
+              <p className="text-2xl font-bold">{formatCurrency(totalSpent)}</p>
             </div>
-            <span className="text-sm text-muted-foreground">Total Receipts</span>
+            <div className="p-5 bg-card border border-border rounded-xl animate-slide-up" style={{ animationDelay: '50ms' }}>
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-9 h-9 bg-green-500/10 rounded-xl flex items-center justify-center">
+                  <TrendingUp className="w-5 h-5 text-green-500" />
+                </div>
+                <span className="text-sm text-muted-foreground">This Month</span>
+              </div>
+              <p className="text-2xl font-bold">{formatCurrency(monthlySpent)}</p>
+            </div>
+            <div className="p-5 bg-card border border-border rounded-xl animate-slide-up" style={{ animationDelay: '100ms' }}>
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-9 h-9 bg-blue-500/10 rounded-xl flex items-center justify-center">
+                  <FileText className="w-5 h-5 text-blue-500" />
+                </div>
+                <span className="text-sm text-muted-foreground">Total Receipts</span>
+              </div>
+              <p className="text-2xl font-bold">{receipts.length}</p>
+            </div>
           </div>
-          <p className="text-2xl font-bold">{filteredReceipts.length}</p>
-        </div>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-5 bg-card border border-border rounded-xl">
-          <h2 className="text-lg font-semibold mb-4">Monthly Spending</h2>
-          {monthlyData.length > 0 ? (
-            <MonthlyChart data={monthlyData} />
-          ) : (
-            <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
-              No data yet. Add some receipts to see your spending trends.
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="p-5 bg-card border border-border rounded-xl">
+              <h2 className="text-base font-semibold mb-4">Monthly Spending</h2>
+              {monthlyData.length > 0 ? (
+                <MonthlyChart data={monthlyData} />
+              ) : (
+                <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
+                  No data yet. Add receipts to see spending trends.
+                </div>
+              )}
             </div>
-          )}
-        </div>
-        <div className="p-5 bg-card border border-border rounded-xl">
-          <h2 className="text-lg font-semibold mb-4">By Category</h2>
-          {categoryData.length > 0 ? (
-            <CategoryChart data={categoryData} />
-          ) : (
-            <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
-              No data yet. Add some receipts to see category breakdown.
+            <div className="p-5 bg-card border border-border rounded-xl">
+              <h2 className="text-base font-semibold mb-4">By Category</h2>
+              {categoryData.length > 0 ? (
+                <CategoryChart data={categoryData} />
+              ) : (
+                <div className="h-64 flex items-center justify-center text-sm text-muted-foreground">
+                  No data yet. Add receipts to see category breakdown.
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
 
-      <div className="bg-card border border-border rounded-xl">
-        <div className="p-5 border-b border-border">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <h2 className="text-lg font-semibold">Recent Receipts</h2>
-            <div className="flex gap-3">
-              <select
-                value={filterCategory}
-                onChange={(e) => setFilterCategory(e.target.value)}
-                className="px-3 py-2 bg-background border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+          <div className="bg-card border border-border rounded-xl">
+            <div className="p-5 border-b border-border flex items-center justify-between">
+              <h2 className="text-base font-semibold">Recent Receipts</h2>
+              <Link
+                href="/dashboard/receipts"
+                className="text-sm text-primary hover:underline inline-flex items-center gap-1"
               >
-                <option value="">All Categories</option>
-                <option value="food">Food & Dining</option>
-                <option value="travel">Travel</option>
-                <option value="supplies">Office Supplies</option>
-                <option value="utilities">Utilities</option>
-                <option value="software">Software</option>
-                <option value="equipment">Equipment</option>
-                <option value="transport">Transportation</option>
-                <option value="entertainment">Entertainment</option>
-                <option value="healthcare">Healthcare</option>
-                <option value="other">Other</option>
-              </select>
-              <input
-                type="month"
-                value={filterMonth}
-                onChange={(e) => setFilterMonth(e.target.value)}
-                className="px-3 py-2 bg-background border border-input rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
-              />
+                View all <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
-          </div>
-        </div>
-        {loading ? (
-          <div className="p-12 flex items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-          </div>
-        ) : filteredReceipts.length === 0 ? (
-          <div className="p-12 text-center">
-            <p className="text-muted-foreground text-sm">No receipts found.</p>
-            <Link href="/dashboard/upload" className="text-primary text-sm hover:underline mt-1 inline-block">
-              Add your first receipt
-            </Link>
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {filteredReceipts.slice(0, 10).map((receipt) => {
-              const cat = getCategoryInfo(receipt.category)
-              return (
-                <Link
-                  key={receipt.id}
-                  href={`/dashboard/receipts/${receipt.id}`}
-                  className="flex items-center justify-between p-4 hover:bg-accent/50 transition-colors"
-                >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center text-white text-xs font-bold"
-                      style={{ backgroundColor: cat.color }}
+            {receipts.length === 0 ? (
+              <EmptyState
+                icon={Receipt}
+                title="No receipts yet"
+                description="Start tracking your expenses by adding your first receipt."
+                actionLabel="Add Receipt"
+                actionHref="/dashboard/upload"
+              />
+            ) : (
+              <div className="divide-y divide-border">
+                {receipts.slice(0, 5).map((receipt, i) => {
+                  const cat = getCategoryInfo(receipt.category)
+                  return (
+                    <Link
+                      key={receipt.id}
+                      href={`/dashboard/receipts/${receipt.id}`}
+                      className="flex items-center justify-between p-4 hover:bg-accent/50 transition-colors animate-slide-up"
+                      style={{ animationDelay: `${i * 30}ms` }}
                     >
-                      {cat.name.charAt(0)}
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium">{receipt.description || 'Untitled'}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {cat.name} &middot; {formatDate(receipt.date)}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-sm font-semibold">{formatCurrency(Number(receipt.amount))}</span>
-                </Link>
-              )
-            })}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-xs font-bold shrink-0"
+                          style={{ backgroundColor: cat.color }}
+                        >
+                          {cat.name.charAt(0)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium truncate">{receipt.vendor || receipt.description || 'Untitled'}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {cat.name} &middot; {formatDate(receipt.date)}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-sm font-semibold ml-3 whitespace-nowrap">{formatCurrency(Number(receipt.amount))}</span>
+                    </Link>
+                  )
+                })}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   )
 }
